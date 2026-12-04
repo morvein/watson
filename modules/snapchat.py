@@ -3,7 +3,7 @@ import asyncio
 import sys
 from urllib.parse import urlsplit
 
-from .base import browser_failure_result, failure_result
+from .base import browser_failure_result, failure_result, close_lookup_browser
 from .common import HttpFailure, Result, Status
 
 
@@ -234,11 +234,12 @@ async def browser_lookup(phone, timeout, interactive=False):
                     guard.reply.exception()
                 elif not guard.reply.done():
                     guard.reply.cancel()
-            await browser.close()
+            await close_lookup_browser(browser, interactive, "Snapchat")
 
 
 class SnapchatAdapter:
     name = "snapchat"
+    default_timeout = 25
     source_url = LOGIN
     method = "browser_identifier_lookup"
     requirement = "--allow-recovery; Chrome; one lookup with site CAPTCHA. Manual CAPTCHA: --snapchat-interactive; no SMS/OTP."

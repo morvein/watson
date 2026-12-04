@@ -27,6 +27,19 @@ class BrowserFailureTests(unittest.TestCase):
                 await http.close()
         return asyncio.run(run())
 
+    def test_snapchat_preserves_original_wait_budget(self):
+        async def run():
+            http = HttpClient(timeout=60)
+            lookup = AsyncMock(return_value=(Status.NOT_LINKED, "Explicit account-not-found response"))
+            try:
+                with patch.object(snapchat, "browser_lookup", new=lookup):
+                    result = await snapchat.adapter.check(self.phone, http, {"_allow_recovery": True})
+                lookup.assert_awaited_once_with(self.phone, 60, False)
+                self.assertEqual(result.status, Status.NOT_LINKED)
+            finally:
+                await http.close()
+        asyncio.run(run())
+
     def test_timeout_is_unknown_not_a_captcha(self):
         for module in (amazon_web, snapchat):
             with self.subTest(module=module.name if hasattr(module, "name") else module.__name__):
@@ -71,6 +84,11 @@ class BrowserFailureTests(unittest.TestCase):
         for module in (amazon_web, snapchat):
             result = self.check(module, error=HttpFailure("http_429", 429))
             self.assertEqual(result.status, Status.RATE_LIMITED)
+
+    def test_amazon_redirect_diagnostic_reaches_details(self):
+        result = self.check(amazon_web, result=LookupResult("action_required", "Unrecognized redirect", extra={"redirect_path": "/ap/new-step"}))
+        self.assertEqual(result.extra, {"redirect_path": "/ap/new-step"})
+        self.assertEqual(result.status, Status.USER_ACTION_REQUIRED)
 
     def test_conclusive_browser_results_are_preserved(self):
         amazon = self.check(amazon_web, result=LookupResult("not_found", "Explicit account-not-found response"))

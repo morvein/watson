@@ -3,6 +3,7 @@ from typing import Protocol
 import asyncio
 import json
 import re
+import sys
 from urllib.parse import urljoin
 
 import httpx
@@ -59,6 +60,34 @@ def failure_result(adapter, error):
                   retry_after=error.retry_after, error_code=error.code)
 
 
+async def close_lookup_browser(browser, interactive, service, *, close=None):
+    """Keep manual windows available for inspection until the user closes Chrome."""
+    disconnected = asyncio.Event()
+
+    def on_disconnect(*_):
+        disconnected.set()
+
+    try:
+        task = asyncio.current_task()
+        if interactive and not task.cancelling():
+            browser.on("disconnected", on_disconnect)
+            try:
+                if browser.is_connected():
+                    print(f"{service}: Chrome will stay open. Close its window to finish this check, or press Ctrl+C to cancel.",
+                          file=sys.stderr, flush=True)
+                    await disconnected.wait()
+            finally:
+                browser.remove_listener("disconnected", on_disconnect)
+    finally:
+        await (close or browser.close)()
+
+
+async def run_browser_lookup(lookup, phone, timeout, interactive=False):
+    """Bound the whole automatic check, including browser startup and form waits."""
+    async with asyncio.timeout(None if interactive else min(timeout, 25)):
+        return await lookup(phone, min(timeout, 15), interactive)
+
+
 def browser_failure_result(adapter, error, phone):
     """Explain browser failures without reporting a CAPTCHA or an account result."""
     kind = type(error).__name__
@@ -87,11 +116,17 @@ def browser_failure_result(adapter, error, phone):
         status = Status.USER_ACTION_REQUIRED
         code = f"{adapter.name}_chrome_not_found"
         reason = "Google Chrome was not found. Install Chrome for this operating system."
+    elif any(marker in message.lower() for marker in (
+            "processsingleton", "singletonlock", "user data directory is already in use")):
+        status = Status.USER_ACTION_REQUIRED
+        code = f"{adapter.name}_browser_profile_in_use"
+        reason = "The Watson browser profile is already open in another check. Close that Chrome window before starting another check."
     elif isinstance(error, PermissionError):
         status = Status.USER_ACTION_REQUIRED
         code = f"{adapter.name}_browser_permission_denied"
         reason = "The operating system denied access to the browser or its driver."
-    elif isinstance(error, TimeoutError) or "timeout" in kind.lower():
+    elif (isinstance(error, TimeoutError) or "timeout" in kind.lower()
+          or "ETIMEDOUT" in message or "timed out" in message.lower()):
         code = f"{adapter.name}_timeout"
         reason = "The browser check timed out; registration status is unknown."
     elif "net::ERR_" in message:

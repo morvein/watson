@@ -210,7 +210,7 @@ def main(argv=None):
     formats.add_argument("--json", dest="output_format", action="store_const", const="json", help="Print compact JSON only")
     formats.add_argument("--text", dest="output_format", action="store_const", const="text", help="Print normal text (default)")
     check.add_argument("--details", action="store_true", help="Show additional fields and per-service timing")
-    check.add_argument("--timeout", type=float, default=None, help="Optional overall timeout in seconds; unlimited by default")
+    check.add_argument("--timeout", type=float, default=None, help="Overall timeout in seconds; overrides Snapchat automatic default of 25 seconds (e.g. --timeout 50)")
     check.add_argument("--allow-recovery", action="store_true", help="Allow identifier/recovery POST requests; the service may send a notification")
     check.add_argument("--snapchat-interactive", action="store_true", help="Open Chrome for manual Snapchat CAPTCHA; wait up to 5 minutes")
     check.add_argument("--amazon-interactive", action="store_true", help="Open Chrome for manual Amazon CAPTCHA; wait up to 5 minutes")

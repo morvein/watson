@@ -245,20 +245,32 @@ from dataclasses import replace
 
 
 async def run_checks(phone, adapters, http, tokens, *, timeout=None, output=None, on_result=lambda result: None):
-    """Wait for every service; apply a shared deadline only when requested."""
+    """Use service defaults unless an explicit shared timeout overrides them."""
     results = []
     interrupted = False
     deadline = None if timeout is None else asyncio.get_running_loop().time() + timeout
 
     async def check(adapter):
         before = time.monotonic()
+        manual = tokens.get(f"_{adapter.name}_interactive", False)
+        budget = timeout if timeout is not None else (None if manual else getattr(adapter, "default_timeout", None))
+        service_deadline = deadline
+        if deadline is None and budget is not None:
+            service_deadline = asyncio.get_running_loop().time() + budget
         try:
-            async with asyncio.timeout_at(deadline):
+            async with asyncio.timeout_at(service_deadline):
                 result = await adapter.check(phone, http, tokens)
         except TimeoutError:
-            result = Result(adapter.name, Status.ERROR, adapter.method,
-                            "The service did not respond before the timeout.",
-                            source_url=adapter.source_url, error_code="deadline_exceeded")
+            if adapter.name == "snapchat":
+                hint = "Run again with --timeout 50 or higher." if budget is None or budget < 50 else "Increase --timeout to wait longer."
+                limit = f" within {budget:g} seconds" if budget is not None else ""
+                result = Result(adapter.name, Status.UNKNOWN, adapter.method,
+                                f"Snapchat did not finish{limit}. {hint} Registration status is unknown.",
+                                source_url=adapter.source_url, error_code="snapchat_timeout")
+            else:
+                result = Result(adapter.name, Status.ERROR, adapter.method,
+                                "The service did not respond before the timeout.",
+                                source_url=adapter.source_url, error_code="deadline_exceeded")
         except Exception:
             result = Result(adapter.name, Status.ERROR, adapter.method,
                             "Internal adapter error; result is unconfirmed.",

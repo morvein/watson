@@ -101,8 +101,10 @@ Use `--region` with an ISO country code if the number has no international prefi
 | Microsoft | `--microsoft` | Yes |
 | Facebook | `--facebook` | Yes |
 | Odnoklassniki | `--odnoklassniki` or `--ok` | Yes |
-| Snapchat | `--snapchat` | Yes |
+| Snapchat (unstable) | `--snapchat` | Yes |
 | Zoho | `--zoho` | No — select explicitly |
+
+**Snapchat is currently unstable.** Automatic lookups can succeed in one run and require CAPTCHA or time out in another, even for the same number. A CAPTCHA or timeout response leaves registration status unknown. Automatic checks stop after **25 seconds** by default. To allow more time, rerun with `watson PHONE_NUMBER --snapchat --timeout 50 --details` (or choose a higher timeout). Increasing the timeout does not guarantee a result; use `--snapchat-interactive` if the site requires manual CAPTCHA completion.
 
 Select one or combine several service flags. The default run checks **six services**; Zoho runs only when requested.
 
@@ -156,6 +158,8 @@ watson PHONE_NUMBER --dry-run
 watson normalize PHONE_NUMBER
 ```
 
+Automatic Amazon browser checks have a 25-second total limit and a 15-second limit per browser operation. Automatic Snapchat checks have a 25-second total limit by default, including browser startup and CAPTCHA continuation. If no result is obtained, Watson suggests rerunning with `--timeout 50` or a higher value. An explicit `--timeout` replaces the Snapchat default and limits the entire run; it does not solve CAPTCHA. Use `--amazon-interactive` or `--snapchat-interactive` to complete CAPTCHA in Chrome (up to 5 minutes). In interactive mode, Chrome stays open after a result or error until you close its window; the result is then printed in the terminal. Ctrl+C cancels the run, and an explicit `--timeout` still limits the whole run.
+
 ## Reading the output
 
 The live progress bar shows completed checks, elapsed time, estimated remaining time, and checks per second.
@@ -197,7 +201,7 @@ The number and results in this JSON example are fictional. JSON includes each se
 | `--details` | Show additional fields and per-service timing |
 | `--region CODE` | Set an ISO region for a number without `+` |
 | `--dry-run` | Show the plan without network requests |
-| `--timeout SECONDS` | Set an overall timeout; unlimited by default |
+| `--timeout SECONDS` | Set an overall timeout; override Snapchat’s automatic 25-second default, e.g. `--timeout 50` |
 | `--amazon-interactive` | Open Chrome for manual Amazon CAPTCHA |
 | `--snapchat-interactive` | Open Chrome for manual Snapchat CAPTCHA |
 | `methods` | List lookup methods and requirements |
@@ -216,7 +220,9 @@ Press **Ctrl+C** to cancel. Each network operation has its own timeout.
 
 Checks stop before password submission or SMS/OTP requests. CAPTCHA alone does not confirm registration. A result applies to the specific sign-in or recovery step and does not verify number ownership. Service responses can change.
 
-Browser checks use temporary sessions rather than a personal Chrome profile.
+Amazon reuses a separate Chrome profile in `.watson/browser/amazon/` inside the Watson folder. Cookies and site verification data persist across interactive and automatic runs; your personal Chrome profile is not used. This folder is excluded from Git. Close an interactive Amazon window before starting another Amazon check.
+
+To initialize the saved Amazon session, run `watson PHONE_NUMBER --amazon --amazon-interactive --details`, complete CAPTCHA if shown, then close Chrome. A later `watson PHONE_NUMBER --amazon --details` reuses that session automatically. Amazon may still request CAPTCHA again; persistence does not guarantee automatic verification. Snapchat continues to use a temporary session.
 
 ---
 

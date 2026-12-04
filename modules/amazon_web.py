@@ -1,11 +1,13 @@
 """Current Amazon identifier form, with optional user-completed CAPTCHA."""
 import asyncio
+import re
 import sys
+from pathlib import Path
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
-from .base import LookupResult, browser_failure_result, failure_result
+from .base import LookupResult, browser_failure_result, failure_result, run_browser_lookup, close_lookup_browser
 from .common import HttpFailure, Result, Status, parse_retry_after
 
 
@@ -21,6 +23,7 @@ IDENTIFIER_PATHS = {"/ax/claim", "/ap/signin", "/ap/signin/"}
 RESULT_PATHS = IDENTIFIER_PATHS | {"/ax/claim/intent", "/ap/register", "/ap/register/"}
 CAPTCHA_PATHS = {"/errors_page/validateCaptcha", "/errors/validateCaptcha",
                  "/checkpoint/continue", "/checkpoint/validate", "/checkpoint/get"}
+PROFILE_DIR = Path(__file__).resolve().parents[1] / ".watson" / "browser" / "amazon"
 CAPTCHA_REASON = "Amazon requested CAPTCHA. Use --amazon-interactive and complete it in Chrome; registration status is unknown."
 
 
@@ -73,6 +76,17 @@ class AmazonGuard:
     def finish(self, lookup):
         if not self.reply.done():
             self.reply.set_result(lookup)
+
+    def stop_at_redirect(self, target):
+        # Report the route without query tokens or the submitted identifier.
+        path = target.path
+        for number in (self.phone.e164, self.phone.e164.lstrip("+"), self.phone.national):
+            if number:
+                path = path.replace(number, "[number]")
+        path = re.sub(r"[^/]{40,}", "[redacted]", path)[:200]
+        self.finish(LookupResult("action_required",
+                    "Amazon redirected to a different step; registration status is unknown.",
+                    extra={"redirect_path": path}))
 
     def accept_page(self, text):
         lookup = parse_page(text)
@@ -128,8 +142,12 @@ class AmazonGuard:
             if response.status in (301, 302, 303):
                 target = trusted_url(response.headers.get("location", ""), request.url)
                 if target.path not in RESULT_PATHS | CAPTCHA_PATHS:
-                    self.finish(LookupResult("action_required", "Amazon requested additional verification; no code requested, registration status is unknown."))
+                    self.stop_at_redirect(target)
                     return
+            elif response.status in (307, 308):
+                # These redirects preserve POST. Never resend the identifier.
+                self.finish(LookupResult("action_required",
+                            "Amazon requested a redirect that would repeat the identifier submission. Open Amazon manually; registration status is unknown."))
             elif response.status == 200:
                 self.accept_page(await response.text())
             else:
@@ -164,15 +182,25 @@ class AmazonGuard:
                 self.reply.set_exception(error)
 
 
+async def open_amazon_context(playwright, interactive=False, profile_dir=None):
+    """Reuse a Watson-only Chrome profile for cookies and site verification state."""
+    directory = Path(profile_dir) if profile_dir is not None else PROFILE_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    return await playwright.chromium.launch_persistent_context(
+        user_data_dir=str(directory), channel="chrome", headless=not interactive,
+        locale="en-US", service_workers="block",
+    )
+
+
 async def browser_lookup(phone, timeout, interactive=False):
     from playwright.async_api import async_playwright
 
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(channel="chrome", headless=not interactive)
+        context = await open_amazon_context(playwright, interactive)
+        browser = context.browser
         guard = None
         try:
-            context = await browser.new_context(locale="en-US", service_workers="block")
-            page = await context.new_page()
+            page = context.pages[0] if context.pages else await context.new_page()
             page.set_default_timeout(timeout * 1000)
             response = await page.goto(LOGIN_URL, wait_until="domcontentloaded")
             if response is not None and response.status != 200:
@@ -198,7 +226,7 @@ async def browser_lookup(phone, timeout, interactive=False):
             guard.identifier_path = target.path
             await field.fill(phone.e164)
             button = field.locator("xpath=ancestor::form").locator('input[type="submit"], button[type="submit"]').first
-            await button.click()
+            await button.click(no_wait_after=True)
             try:
                 return await asyncio.wait_for(guard.reply, max(timeout, 300) if interactive else timeout)
             except asyncio.TimeoutError:
@@ -212,7 +240,7 @@ async def browser_lookup(phone, timeout, interactive=False):
                     guard.reply.exception()
                 elif not guard.reply.done():
                     guard.reply.cancel()
-            await browser.close()
+            await close_lookup_browser(browser, interactive, "Amazon", close=context.close)
 
 
 class AmazonWebAdapter:
@@ -226,10 +254,11 @@ class AmazonWebAdapter:
             return Result(self.name, Status.USER_ACTION_REQUIRED, self.method, self.requirement, source_url=LOGIN_URL)
         try:
             async with http.locks.setdefault(self.name, asyncio.Lock()):
-                lookup = await browser_lookup(phone, http.timeout, bool(tokens.get("_amazon_interactive")))
+                lookup = await run_browser_lookup(browser_lookup, phone, http.timeout, bool(tokens.get("_amazon_interactive")))
             status = {"found": Status.LINKED, "not_found": Status.NOT_LINKED,
                       "action_required": Status.USER_ACTION_REQUIRED, "unknown": Status.UNKNOWN}[lookup.outcome]
-            return Result(self.name, status, self.method, lookup.evidence, source_url=LOGIN_URL)
+            return Result(self.name, status, self.method, lookup.evidence, source_url=LOGIN_URL,
+                          extra=lookup.extra)
         except HttpFailure as error:
             return failure_result(self, error)
         except (ValueError, KeyError, TypeError):
