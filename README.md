@@ -11,7 +11,7 @@
 
 <p align="center">
   <code>Python 3.11+</code> &nbsp;·&nbsp;
-  <code>Supported OS: Windows &amp; Linux</code> &nbsp;·&nbsp;
+  <code>Supported OS: Windows, macOS &amp; Linux</code> &nbsp;·&nbsp;
   <code>Text &amp; JSON</code> &nbsp;·&nbsp;
   <code>7 services</code>
 </p>
@@ -36,7 +36,7 @@ The recording shows one run. Results depend on each service's response at the ti
 
 ## Installation
 
-**Requirements:** Python 3.11 or newer, Git, and an internet connection. Amazon and Snapchat also require Google Chrome.
+**Requirements:** Python 3.11 or newer, Git, and an internet connection. Amazon and Snapchat also require Google Chrome or Playwright Chromium.
 
 ### Windows
 
@@ -53,11 +53,26 @@ py -3 -m venv .venv
 The launcher uses Watson's own `.venv`; activating it manually is unnecessary.
 To use `watson` from any directory, add the folder containing `watson.cmd` to your user `PATH` and reopen your shell.
 
+### macOS
+
+Use **macOS 14+**, on Apple Silicon or Intel, with Python 3.11+ and Git. If you use [Homebrew](https://brew.sh/), install the prerequisites with:
+
+```bash
+brew install python git
+```
+
+Download and install Watson:
+
+```bash
+git clone https://github.com/morvein/watson.git
+cd watson
+sh setup.sh
+./watson PHONE_NUMBER
+```
+
 ### Linux
 
-The commands below target **Ubuntu 24.04+ / Debian 12+ on x86-64**, with Python 3.11 or newer. Windows has been tested; Linux end-to-end checks have not yet been verified.
-
-Install the prerequisites, download Watson, and create a local environment:
+Use **Ubuntu 24.04+ or Debian 12+**, on x86-64 or ARM64, with Python 3.11+:
 
 ```bash
 sudo apt update
@@ -65,29 +80,36 @@ sudo apt install -y git python3 python3-venv python3-pip
 
 git clone https://github.com/morvein/watson.git
 cd watson
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+sh setup.sh
+./watson PHONE_NUMBER
 ```
 
-For Amazon and Snapchat, install the browser's system dependencies:
+The installer creates `.venv`, installs Python dependencies and downloads Chromium. On Linux, browser system dependencies may require your sudo password. Install from a desktop terminal for interactive CAPTCHA windows; automatic checks can run without a display. Other Linux distributions require equivalent system libraries and are not covered by these installation commands.
+
+Both platforms use the same launcher and flags. No environment activation is needed. If your Python has a versioned name, use `PYTHON=python3.12 sh setup.sh`. You can also launch without executable permissions using `sh ./watson PHONE_NUMBER`, or directly with `.venv/bin/python watson.py PHONE_NUMBER`. The launcher works from another directory when called by its full path; add the project directory to `PATH` to call `watson` anywhere.
+
+Create `.venv` separately on each machine. Do not copy the Windows environment to macOS/Linux; rename or remove the incompatible `.venv`, then run the installer. Watson never removes an existing environment automatically.
+
+Native end-to-end checks on macOS and Linux have not been run in this Windows workspace. The browser runtime follows the [Playwright system requirements](https://playwright.dev/python/docs/intro).
+
+### Browser selection
+
+By default Watson uses installed Google Chrome and falls back to Playwright Chromium when Chrome is missing. To install Chromium manually in the active Python environment:
 
 ```bash
-.venv/bin/python -m playwright install-deps chromium
+python -m playwright install --with-deps --no-shell chromium
 ```
 
-If Google Chrome is not already installed, install it with:
+Use `.venv/bin/python` on macOS/Linux or `.\.venv\Scripts\python.exe` on Windows in place of `python` when the environment is not active.
+
+To force a browser on macOS/Linux:
 
 ```bash
-.venv/bin/python -m playwright install chrome
+WATSON_BROWSER=chromium ./watson PHONE_NUMBER
+WATSON_BROWSER=chrome ./watson PHONE_NUMBER
 ```
 
-Run Watson from the project folder:
-
-```bash
-.venv/bin/python watson.py PHONE_NUMBER
-```
-
-Create `.venv` separately on each machine. Python environments are specific to the operating system and installation location.
+`WATSON_BROWSER` accepts `auto` (default), `chrome`, or `chromium`. `WATSON_BROWSER_PATH` overrides selection with an absolute path to a Chrome/Chromium executable, useful for custom browser installations. On macOS, specify the executable inside the `.app`, not the application folder. Set these environment variables with `$env:WATSON_BROWSER = "chromium"` in PowerShell.
 
 Replace `PHONE_NUMBER` with your own number in international format, including `+`.
 Use `--region` with an ISO country code if the number has no international prefix.
@@ -110,7 +132,7 @@ Select one or combine several service flags. The default run checks **six servic
 
 ## Usage
 
-The examples use the Windows `watson` shortcut. On Linux, replace `watson` with `.venv/bin/python watson.py` while in the project folder; the same flags apply.
+The examples use `watson` on Windows. On macOS and Linux, use `./watson` from the project folder; the same flags apply.
 
 ### Run a lookup
 
@@ -158,7 +180,7 @@ watson PHONE_NUMBER --dry-run
 watson normalize PHONE_NUMBER
 ```
 
-Automatic Amazon browser checks have a 25-second total limit and a 15-second limit per browser operation. Automatic Snapchat checks have a 25-second total limit by default, including browser startup and CAPTCHA continuation. If no result is obtained, Watson suggests rerunning with `--timeout 50` or a higher value. An explicit `--timeout` replaces the Snapchat default and limits the entire run; it does not solve CAPTCHA. Use `--amazon-interactive` or `--snapchat-interactive` to complete CAPTCHA in Chrome (up to 5 minutes). In interactive mode, Chrome stays open after a result or error until you close its window; the result is then printed in the terminal. Ctrl+C cancels the run, and an explicit `--timeout` still limits the whole run.
+Automatic Amazon browser checks have a 25-second total limit and a 15-second limit per browser operation. Automatic Snapchat checks have a 25-second total limit by default, including browser startup and CAPTCHA continuation. If no result is obtained, Watson suggests rerunning with `--timeout 50` or a higher value. An explicit `--timeout` replaces the Snapchat default and limits the entire run; it does not solve CAPTCHA. Use `--amazon-interactive` or `--snapchat-interactive` to complete CAPTCHA in the browser (up to 5 minutes). In interactive mode, the browser stays open after a result or error until you close its window; the result is then printed in the terminal. Ctrl+C cancels the run, and an explicit `--timeout` still limits the whole run.
 
 ## Reading the output
 
@@ -220,9 +242,9 @@ Press **Ctrl+C** to cancel. Each network operation has its own timeout.
 
 Checks stop before password submission or SMS/OTP requests. CAPTCHA alone does not confirm registration. A result applies to the specific sign-in or recovery step and does not verify number ownership. Service responses can change.
 
-Amazon reuses a separate Chrome profile in `.watson/browser/amazon/` inside the Watson folder. Cookies and site verification data persist across interactive and automatic runs; your personal Chrome profile is not used. This folder is excluded from Git. Close an interactive Amazon window before starting another Amazon check.
+Amazon reuses a separate browser profile in `.watson/browser/amazon/` inside the Watson folder. Cookies and site verification data persist across interactive and automatic runs; your personal browser profile is not used. This folder is excluded from Git. Close an interactive Amazon window before starting another Amazon check.
 
-To initialize the saved Amazon session, run `watson PHONE_NUMBER --amazon --amazon-interactive --details`, complete CAPTCHA if shown, then close Chrome. A later `watson PHONE_NUMBER --amazon --details` reuses that session automatically. Amazon may still request CAPTCHA again; persistence does not guarantee automatic verification. Snapchat continues to use a temporary session.
+To initialize the saved Amazon session, run `watson PHONE_NUMBER --amazon --amazon-interactive --details`, complete CAPTCHA if shown, then close the browser. A later `watson PHONE_NUMBER --amazon --details` reuses that session automatically. Amazon may still request CAPTCHA again; persistence does not guarantee automatic verification. Snapchat continues to use a temporary session.
 
 ---
 

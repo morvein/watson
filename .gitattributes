@@ -1,0 +1,4 @@
+/watson text eol=lf
+/setup.sh text eol=lf
+*.py text eol=lf
+*.cmd text eol=crlf

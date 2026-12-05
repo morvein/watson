@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from .base import browser_failure_result, failure_result, close_lookup_browser
 from .common import HttpFailure, Result, Status
+from .browser import launch_browser
 
 
 LOGIN = "https://accounts.snapchat.com/v2/login"
@@ -193,7 +194,7 @@ async def browser_lookup(phone, timeout, interactive=False):
     from playwright.async_api import async_playwright
 
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(channel="chrome", headless=not interactive)
+        browser = await launch_browser(playwright, interactive=interactive)
         guard = None
         try:
             context = await browser.new_context(locale="en-US", service_workers="block")
@@ -201,7 +202,7 @@ async def browser_lookup(phone, timeout, interactive=False):
             page.set_default_timeout(timeout * 1000)
             def notify_captcha():
                 if interactive:
-                    print("Snapchat: complete CAPTCHA in Chrome. Waiting up to 5 minutes; press Ctrl+C to cancel.",
+                    print("Snapchat: complete CAPTCHA in the browser. Waiting up to 5 minutes; press Ctrl+C to cancel.",
                           file=sys.stderr, flush=True)
 
             guard = SubmissionGuard(phone, timeout * 1000, notify_captcha)
@@ -225,7 +226,7 @@ async def browser_lookup(phone, timeout, interactive=False):
             except asyncio.TimeoutError:
                 if guard.captcha_pending:
                     return (Status.USER_ACTION_REQUIRED,
-                            "Snapchat is waiting for CAPTCHA. Use --snapchat-interactive and complete it in Chrome; registration status is unknown.")
+                            "Snapchat is waiting for CAPTCHA. Use --snapchat-interactive and complete it in the browser; registration status is unknown.")
                 raise
         finally:
             if guard is not None:
@@ -242,7 +243,7 @@ class SnapchatAdapter:
     default_timeout = 25
     source_url = LOGIN
     method = "browser_identifier_lookup"
-    requirement = "--allow-recovery; Chrome; one lookup with site CAPTCHA. Manual CAPTCHA: --snapchat-interactive; no SMS/OTP."
+    requirement = "--allow-recovery; Chrome or Chromium; one lookup with site CAPTCHA. Manual CAPTCHA: --snapchat-interactive; no SMS/OTP."
 
     async def check(self, phone, http, tokens):
         if not tokens.get("_allow_recovery"):

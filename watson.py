@@ -7,7 +7,10 @@ import sys
 from pathlib import Path
 sys.dont_write_bytecode = True
 
-# Direct script invocations use the same local environment as watson.cmd.
+if sys.version_info < (3, 11):
+    raise SystemExit("Watson requires Python 3.11 or newer.")
+
+# Direct script invocations use the same local environment as the launchers.
 if __name__ == "__main__":
     _local_env = Path(__file__).resolve().parent / ".venv"
     _local_python = _local_env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -212,8 +215,8 @@ def main(argv=None):
     check.add_argument("--details", action="store_true", help="Show additional fields and per-service timing")
     check.add_argument("--timeout", type=float, default=None, help="Overall timeout in seconds; overrides Snapchat automatic default of 25 seconds (e.g. --timeout 50)")
     check.add_argument("--allow-recovery", action="store_true", help="Allow identifier/recovery POST requests; the service may send a notification")
-    check.add_argument("--snapchat-interactive", action="store_true", help="Open Chrome for manual Snapchat CAPTCHA; wait up to 5 minutes")
-    check.add_argument("--amazon-interactive", action="store_true", help="Open Chrome for manual Amazon CAPTCHA; wait up to 5 minutes")
+    check.add_argument("--snapchat-interactive", action="store_true", help="Open the browser for manual Snapchat CAPTCHA; wait up to 5 minutes")
+    check.add_argument("--amazon-interactive", action="store_true", help="Open the browser for manual Amazon CAPTCHA; wait up to 5 minutes")
     args = None
     try:
         if not argv:

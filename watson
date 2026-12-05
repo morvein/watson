@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+project_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+if [ -x "$project_dir/.venv/bin/python" ]; then
+    exec "$project_dir/.venv/bin/python" -B -X utf8 "$project_dir/watson.py" "$@"
+fi
+if [ -d "$project_dir/.venv" ]; then
+    printf '%s\n' 'The local .venv is incompatible or incomplete. Recreate it on this OS, then run: sh setup.sh' >&2
+    exit 1
+fi
+if command -v python3 >/dev/null 2>&1; then
+    exec python3 -B -X utf8 "$project_dir/watson.py" "$@"
+fi
+printf '%s\n' 'Python 3.11+ is required. Install Python, then run: sh setup.sh' >&2
+exit 1

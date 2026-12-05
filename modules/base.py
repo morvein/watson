@@ -9,6 +9,7 @@ from urllib.parse import urljoin
 import httpx
 from scrapling import Selector
 
+from .browser import BrowserConfigurationError, missing_browser
 from .common import HttpFailure
 from .common import Result, Status
 from .common import parse_retry_after
@@ -73,7 +74,7 @@ async def close_lookup_browser(browser, interactive, service, *, close=None):
             browser.on("disconnected", on_disconnect)
             try:
                 if browser.is_connected():
-                    print(f"{service}: Chrome will stay open. Close its window to finish this check, or press Ctrl+C to cancel.",
+                    print(f"{service}: The browser will stay open. Close its window to finish this check, or press Ctrl+C to cancel.",
                           file=sys.stderr, flush=True)
                     await disconnected.wait()
             finally:
@@ -112,15 +113,23 @@ def browser_failure_result(adapter, error, phone):
         status = Status.USER_ACTION_REQUIRED
         code = f"{adapter.name}_unsupported_event_loop"
         reason = "This Python event loop cannot start the browser driver subprocess. Use a normal terminal with a supported event loop."
-    elif "executable doesn't exist" in message.lower() or ("distribution 'chrome'" in message.lower() and "not found" in message.lower()):
+    elif missing_browser(error):
         status = Status.USER_ACTION_REQUIRED
         code = f"{adapter.name}_chrome_not_found"
-        reason = "Google Chrome was not found. Install Chrome for this operating system."
+        reason = "The selected browser was not found. Install Chrome or run: python -m playwright install --no-shell chromium. On macOS/Linux you can also run: sh setup.sh"
     elif any(marker in message.lower() for marker in (
             "processsingleton", "singletonlock", "user data directory is already in use")):
         status = Status.USER_ACTION_REQUIRED
         code = f"{adapter.name}_browser_profile_in_use"
-        reason = "The Watson browser profile is already open in another check. Close that Chrome window before starting another check."
+        reason = "The Watson browser profile is already open in another check. Close that browser window before starting another check."
+    elif "host system is missing dependencies" in message.lower() or "error while loading shared libraries" in message.lower():
+        status = Status.USER_ACTION_REQUIRED
+        code = f"{adapter.name}_browser_system_dependencies"
+        reason = "Browser system libraries are missing. Run: python -m playwright install-deps chromium (Linux may require sudo)."
+    elif isinstance(error, BrowserConfigurationError):
+        status = Status.USER_ACTION_REQUIRED
+        code = f"{adapter.name}_browser_configuration"
+        reason = "Check WATSON_BROWSER (auto, chrome or chromium) and WATSON_BROWSER_PATH (a browser executable)."
     elif isinstance(error, PermissionError):
         status = Status.USER_ACTION_REQUIRED
         code = f"{adapter.name}_browser_permission_denied"

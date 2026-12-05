@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 
 from .base import LookupResult, browser_failure_result, failure_result, run_browser_lookup, close_lookup_browser
 from .common import HttpFailure, Result, Status, parse_retry_after
+from .browser import launch_browser
 
 
 LOGIN_URL = (
@@ -24,7 +25,7 @@ RESULT_PATHS = IDENTIFIER_PATHS | {"/ax/claim/intent", "/ap/register", "/ap/regi
 CAPTCHA_PATHS = {"/errors_page/validateCaptcha", "/errors/validateCaptcha",
                  "/checkpoint/continue", "/checkpoint/validate", "/checkpoint/get"}
 PROFILE_DIR = Path(__file__).resolve().parents[1] / ".watson" / "browser" / "amazon"
-CAPTCHA_REASON = "Amazon requested CAPTCHA. Use --amazon-interactive and complete it in Chrome; registration status is unknown."
+CAPTCHA_REASON = "Amazon requested CAPTCHA. Use --amazon-interactive and complete it in the browser; registration status is unknown."
 
 
 def trusted_url(value, base=LOGIN_URL):
@@ -92,7 +93,7 @@ class AmazonGuard:
         lookup = parse_page(text)
         if lookup and lookup.outcome == "action_required" and self.interactive and not self.notified:
             self.notified = True
-            print("Amazon: complete CAPTCHA in the Chrome window. No password, SMS or code is requested.",
+            print("Amazon: complete CAPTCHA in the browser window. No password, SMS or code is requested.",
                   file=sys.stderr, flush=True)
         if lookup and (lookup.outcome != "action_required" or not self.interactive):
             self.finish(lookup)
@@ -183,13 +184,9 @@ class AmazonGuard:
 
 
 async def open_amazon_context(playwright, interactive=False, profile_dir=None):
-    """Reuse a Watson-only Chrome profile for cookies and site verification state."""
+    """Reuse a Watson-only browser profile for cookies and site verification state."""
     directory = Path(profile_dir) if profile_dir is not None else PROFILE_DIR
-    directory.mkdir(parents=True, exist_ok=True)
-    return await playwright.chromium.launch_persistent_context(
-        user_data_dir=str(directory), channel="chrome", headless=not interactive,
-        locale="en-US", service_workers="block",
-    )
+    return await launch_browser(playwright, interactive=interactive, profile_dir=directory)
 
 
 async def browser_lookup(phone, timeout, interactive=False):
@@ -213,7 +210,7 @@ async def browser_lookup(phone, timeout, interactive=False):
             if initial and initial.outcome == "action_required":
                 if not interactive:
                     return initial
-                print("Amazon: complete CAPTCHA in Chrome and click Continue shopping. Waiting up to 5 minutes.",
+                print("Amazon: complete CAPTCHA in the browser and click Continue shopping. Waiting up to 5 minutes.",
                       file=sys.stderr, flush=True)
                 await page.wait_for_function("!document.querySelector('form[action*=validateCaptcha], form[action*=\"/checkpoint/validate\"], #captchacharacters, #continueCheck')", timeout=300000)
                 if not await field.is_visible():
@@ -247,7 +244,7 @@ class AmazonWebAdapter:
     name = "amazon"
     method = "browser_identifier_lookup"
     source_url = LOGIN_URL
-    requirement = "--allow-recovery; Chrome; /ax/claim identifier form. Manual CAPTCHA: --amazon-interactive; no SMS/OTP."
+    requirement = "--allow-recovery; Chrome or Chromium; /ax/claim identifier form. Manual CAPTCHA: --amazon-interactive; no SMS/OTP."
 
     async def check(self, phone, http, tokens):
         if not tokens.get("_allow_recovery"):
