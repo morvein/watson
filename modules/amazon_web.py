@@ -65,6 +65,27 @@ def parse_page(text):
     return None
 
 
+async def page_content(page, timeout):
+    """Retry only transient document changes, within the existing lookup budget."""
+    from playwright.async_api import Error
+
+    async with asyncio.timeout(timeout):
+        while True:
+            try:
+                return await page.content()
+            except Error as error:
+                message = str(error).lower()
+                if not any(marker in message for marker in (
+                    "unable to retrieve content because the page is navigating",
+                    "execution context was destroyed",
+                )):
+                    raise
+            # Load-state alone can resolve just before another redirect starts.
+            # Retry the read as well; never reload or resubmit the identifier.
+            await page.wait_for_load_state("domcontentloaded", timeout=timeout * 1000)
+            await asyncio.sleep(0.05)
+
+
 class AmazonGuard:
     def __init__(self, phone, timeout, interactive=False):
         self.phone, self.timeout, self.interactive = phone, timeout, interactive
@@ -205,7 +226,7 @@ async def browser_lookup(phone, timeout, interactive=False):
             guard = AmazonGuard(phone, timeout * 1000, interactive)
             await context.route("**/*", guard)
             page.on("response", guard.observe)
-            initial = parse_page(await page.content())
+            initial = parse_page(await page_content(page, timeout))
             field = page.locator("#ap_email_login, #ap_email").first
             if initial and initial.outcome == "action_required":
                 if not interactive:
@@ -227,7 +248,7 @@ async def browser_lookup(phone, timeout, interactive=False):
             try:
                 return await asyncio.wait_for(guard.reply, max(timeout, 300) if interactive else timeout)
             except asyncio.TimeoutError:
-                last = parse_page(await page.content())
+                last = parse_page(await page_content(page, timeout))
                 if last is not None:
                     return last
                 return LookupResult("unknown", "Amazon did not return a conclusive lookup result; registration status is unknown.")
