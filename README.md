@@ -249,3 +249,13 @@ To initialize the saved Amazon session, run `watson PHONE_NUMBER --amazon --amaz
 ---
 
 Third-party attribution and license texts are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Tags
+
+#osint #osintool #osinttool #osinttools #opensourceintelligence #socmint #socialmediaintelligence
+
+#phonenumber #phonelookup #phonenumberlookup #accountlookup #accountdiscovery #socialmedia
+
+#informationgathering #recon #reconnaissance #digitalfootprint #digitalinvestigation #cybersecurity #infosec #securitytools
+
+#python #python3 #cli #opensource
